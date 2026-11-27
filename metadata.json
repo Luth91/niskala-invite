@@ -1,0 +1,6 @@
+{
+  "name": "Niskala Invite — White-Label Undangan Digital & Buku Tamu QR",
+  "description": "Platform SaaS & White-Label Undangan Digital Pernikahan dan Sistem Buku Tamu QR Code dengan integrasi Google Apps Script.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": []
+}
