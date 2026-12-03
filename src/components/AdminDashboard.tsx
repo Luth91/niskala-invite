@@ -26,6 +26,7 @@ import {
 import {
   APPS_SCRIPT_URL,
   bulkAddGuests,
+  DEFAULT_COVER_IMAGE_1,
   deleteEvent,
   deleteGuest,
   getActiveApiUrl,
@@ -94,7 +95,7 @@ export function AdminDashboard({
     namaLokasi: '',
     alamatLengkap: '',
     linkMaps: '',
-    fotoSampulUrl: '/src/assets/images/cover_andi_siska_1795780004742.jpg',
+    fotoSampulUrl: DEFAULT_COVER_IMAGE_1,
     musikLatarUrl: '',
     warnaTema: '#8C6D46',
     templateTeksWa:
@@ -144,12 +145,12 @@ export function AdminDashboard({
         return true;
       })
       .filter((g) => {
-        const q = guestSearch.trim().toLowerCase();
+        const q = (guestSearch || '').trim().toLowerCase();
         if (!q) return true;
         return (
-          g.namaTamu.toLowerCase().includes(q) ||
-          g.guestId.toLowerCase().includes(q) ||
-          g.nomorWa.toLowerCase().includes(q)
+          String(g.namaTamu ?? '').toLowerCase().includes(q) ||
+          String(g.guestId ?? '').toLowerCase().includes(q) ||
+          String(g.nomorWa ?? '').toLowerCase().includes(q)
         );
       });
   }, [guests, selectedEvent, guestFilter, guestSearch]);
@@ -210,7 +211,7 @@ export function AdminDashboard({
       namaLokasi: '',
       alamatLengkap: '',
       linkMaps: '',
-      fotoSampulUrl: '/src/assets/images/cover_andi_siska_1795780004742.jpg',
+      fotoSampulUrl: DEFAULT_COVER_IMAGE_1,
       musikLatarUrl: '',
       warnaTema: '#8C6D46',
       templateTeksWa:
@@ -226,13 +227,13 @@ export function AdminDashboard({
 
   const handleSaveEvent = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!eventForm.judulAcara.trim() || !eventForm.slug.trim()) {
+    if (!String(eventForm.judulAcara ?? '').trim() || !String(eventForm.slug ?? '').trim()) {
       onNotify('warning', 'Form belum lengkap', 'Judul Acara dan Slug URL wajib diisi.');
       return;
     }
     setSavingEvent(true);
     try {
-      const cleanSlug = eventForm.slug
+      const cleanSlug = String(eventForm.slug ?? '')
         .trim()
         .toLowerCase()
         .replace(/[^a-z0-9-]+/g, '-')

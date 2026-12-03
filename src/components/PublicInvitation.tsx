@@ -234,12 +234,12 @@ export function PublicInvitation({
   };
 
   const buildGoogleCalendarUrl = () => {
-    const cleanDate = event.tanggal.replace(/-/g, '');
+    const cleanDate = String(event.tanggal ?? '').replace(/-/g, '') || '20261220';
     const start = `${cleanDate}T090000Z`;
     const end = `${cleanDate}T130000Z`;
     const params = new URLSearchParams({
       action: 'TEMPLATE',
-      text: event.judulAcara,
+      text: event.judulAcara || 'Acara Undangan',
       dates: `${start}/${end}`,
       details: `Undangan ${event.judulAcara} (${event.mempelai1} & ${event.mempelai2}). Waktu: ${event.waktu}`,
       location: `${event.namaLokasi}, ${event.alamatLengkap}`,
@@ -248,6 +248,7 @@ export function PublicInvitation({
   };
 
   const formattedDate = (() => {
+    if (!event.tanggal) return '-';
     try {
       return new Intl.DateTimeFormat('id-ID', {
         weekday: 'long',
@@ -260,16 +261,24 @@ export function PublicInvitation({
     }
   })();
 
+  const safeCoverUrl =
+    event.fotoSampulUrl && !event.fotoSampulUrl.startsWith('/src/assets/images/')
+      ? event.fotoSampulUrl
+      : '';
+
   return (
     <div className="min-h-screen bg-[#F9F8F6] text-zinc-900">
       {/* Cover Overlay (Amplop Sampul) */}
       {coverOpen && (
         <div className="fixed inset-0 z-50 flex flex-col justify-between bg-zinc-950 text-white overflow-y-auto">
-          {event.fotoSampulUrl ? (
+          {safeCoverUrl ? (
             <img
-              src={event.fotoSampulUrl}
+              src={safeCoverUrl}
               alt={event.judulAcara}
               referrerPolicy="no-referrer"
+              onError={(e) => {
+                e.currentTarget.style.display = 'none';
+              }}
               className="absolute inset-0 w-full h-full object-cover opacity-55"
             />
           ) : null}

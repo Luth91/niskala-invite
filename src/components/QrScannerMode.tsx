@@ -68,13 +68,13 @@ export function QrScannerMode({
   }, [eventGuests]);
 
   const matchingManualGuests = useMemo(() => {
-    const q = manualQuery.trim().toLowerCase();
+    const q = (manualQuery || '').trim().toLowerCase();
     if (!q) return [];
     return eventGuests
       .filter(
         (g) =>
-          g.namaTamu.toLowerCase().includes(q) ||
-          g.guestId.toLowerCase().includes(q)
+          String(g.namaTamu ?? '').toLowerCase().includes(q) ||
+          String(g.guestId ?? '').toLowerCase().includes(q)
       )
       .slice(0, 6);
   }, [eventGuests, manualQuery]);

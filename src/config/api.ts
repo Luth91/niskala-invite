@@ -13,7 +13,17 @@ import {
  * Ganti konstanta di bawah ini dengan URL Web App Google Apps Script Anda,
  * atau atur langsung dari Menu Admin -> "Setup URL API" (tersimpan di localStorage).
  */
-export const APPS_SCRIPT_URL = 'MASUKKAN_URL_WEB_APP_ANDA_DISINI';
+export const APPS_SCRIPT_URL =
+  'https://script.google.com/macros/s/AKfycbxXMouxuYH3_qt28TWPSxqwyqglNdNiPUoITxZDkoLeGPTR8gSO9br6-9MBrkUoelBufg/exec';
+
+export const DEFAULT_HERO_IMAGE_URL =
+  'https://images.pexels.com/photos/169198/pexels-photo-169198.jpeg?auto=compress&cs=tinysrgb&w=1400';
+
+export const DEFAULT_COVER_IMAGE_1 =
+  'https://images.pexels.com/photos/2253870/pexels-photo-2253870.jpeg?auto=compress&cs=tinysrgb&w=1080';
+
+export const DEFAULT_COVER_IMAGE_2 =
+  'https://images.pexels.com/photos/1024993/pexels-photo-1024993.jpeg?auto=compress&cs=tinysrgb&w=1080';
 
 const STORAGE_KEYS = {
   API_URL: 'wl_apps_script_url',
@@ -50,11 +60,12 @@ export const INITIAL_DEMO_DB: LocalDatabase = {
       namaLokasi: 'Pendopo Agung Taman Sari',
       alamatLengkap: 'Jl. Kemang Raya No. 88, Jakarta Selatan',
       linkMaps: 'https://maps.google.com/?q=-6.2607,106.8131',
-      fotoSampulUrl: '/src/assets/images/cover_andi_siska_1795780004742.jpg',
+      fotoSampulUrl: DEFAULT_COVER_IMAGE_1,
       musikLatarUrl: '',
       warnaTema: '#8C6D46',
       templateTeksWa:
         'Kepada Yth. {nama_tamu},\n\nTanpa mengurangi rasa hormat, perkenankan kami mengundang Bapak/Ibu/Saudara/i untuk menghadiri acara pernikahan kami.\n\nBuka undangan & tiket QR masuk Anda melalui tautan berikut:\n{link_undangan}\n\nMerupakan suatu kehormatan bagi kami apabila Bapak/Ibu/Saudara/i berkenan hadir.',
+      statusAktif: true,
     },
     {
       eventId: 'EVT-002',
@@ -67,11 +78,12 @@ export const INITIAL_DEMO_DB: LocalDatabase = {
       namaLokasi: 'Plataran Menteng Courtyard',
       alamatLengkap: 'Jl. HOS. Cokroaminoto No. 42, Jakarta Pusat',
       linkMaps: 'https://maps.google.com/?q=-6.1931,106.8286',
-      fotoSampulUrl: '/src/assets/images/cover_rama_dewi_1795780004839.jpg',
+      fotoSampulUrl: DEFAULT_COVER_IMAGE_2,
       musikLatarUrl: '',
       warnaTema: '#2F4858',
       templateTeksWa:
         'Yth. {nama_tamu},\n\nKami mengundang Anda untuk berbagi kebahagiaan dalam malam resepsi pernikahan Rama & Dewi.\n\nDetail acara dan E-Ticket QR tersedia di:\n{link_undangan}\n\nSampai jumpa di hari bahagia kami.',
+      statusAktif: true,
     },
   ],
   guests: [
@@ -139,7 +151,8 @@ export const INITIAL_DEMO_DB: LocalDatabase = {
       namaTamu: 'Bapak Hendra Kusuma',
       statusRsvp: 'Hadir',
       jumlahOrang: 2,
-      ucapan: 'Selamat menempuh hidup baru Andi dan Siska. Semoga menjadi keluarga yang sakinah, mawaddah, warahmah.',
+      ucapan:
+        'Selamat menempuh hidup baru Andi dan Siska. Semoga menjadi keluarga yang sakinah, mawaddah, warahmah.',
       createdAt: '2026-11-20T09:30:00.000Z',
     },
     {
@@ -165,6 +178,294 @@ export const INITIAL_DEMO_DB: LocalDatabase = {
   ],
 };
 
+// ============================================================================
+// SAFE NORMALIZERS (DUKUNG FORMAT PASCAL_SNAKE_CASE & CAMELCASE DARI SHEETS)
+// ============================================================================
+
+type RawRecord = Record<string, unknown>;
+
+function safeStr(value: unknown, fallback = ''): string {
+  if (value === null || value === undefined) return fallback;
+  return String(value).trim();
+}
+
+function pickProp(obj: RawRecord, keys: string[], fallback = ''): string {
+  for (const k of keys) {
+    if (obj[k] !== undefined && obj[k] !== null && String(obj[k]).trim() !== '') {
+      return String(obj[k]).trim();
+    }
+  }
+  return fallback;
+}
+
+function pickRaw(obj: RawRecord, keys: string[]): unknown {
+  for (const k of keys) {
+    if (obj[k] !== undefined && obj[k] !== null && obj[k] !== '') {
+      return obj[k];
+    }
+  }
+  return undefined;
+}
+
+function parseBool(value: unknown, defaultVal = false): boolean {
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'number') return value !== 0;
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase();
+    if (['true', '1', 'yes', 'ya', 'aktif', 'active', 'hadir', 'sudah', 'checked_in', 'checked in'].includes(normalized)) {
+      return true;
+    }
+    if (['false', '0', 'no', 'tidak', 'nonaktif', 'inactive', 'belum'].includes(normalized)) {
+      return false;
+    }
+  }
+  return defaultVal;
+}
+
+function normalizeDateString(rawDate: unknown): string {
+  const str = safeStr(rawDate);
+  if (!str) return '';
+  // Format ISO dari Google Sheets (contoh: 2026-12-20T00:00:00.000Z) -> YYYY-MM-DD
+  const isoMatch = str.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (isoMatch) return isoMatch[1];
+  return str;
+}
+
+function normalizeCoverUrl(rawUrl: string): string {
+  if (!rawUrl || rawUrl.startsWith('/src/assets/images/')) {
+    return DEFAULT_COVER_IMAGE_1;
+  }
+  return rawUrl;
+}
+
+function normalizeRsvpStatus(value: unknown): RsvpStatus {
+  const s = safeStr(value).toLowerCase();
+  if (s === 'hadir' || s === 'yes' || s === 'datang') return 'Hadir';
+  if (s === 'tidak hadir' || s === 'tidak' || s === 'no' || s === 'berhalangan') {
+    return 'Tidak Hadir';
+  }
+  return 'Belum Konfirmasi';
+}
+
+function normalizeGuestCategory(value: unknown): GuestCategory {
+  if (value === true || value === 1) return 'VIP';
+  const s = safeStr(value).toLowerCase();
+  if (s.includes('vip') || s === 'true' || s === 'ya' || s === 'yes' || s === '1') {
+    return 'VIP';
+  }
+  return 'Reguler';
+}
+
+export function normalizeBrandConfig(raw: unknown): BrandConfig {
+  if (!raw) return { ...DEFAULT_BRAND_CONFIG };
+
+  // Jika Google Apps Script mengembalikan array baris [{ key, value }] atau [{ Nama_Brand, ... }]
+  if (Array.isArray(raw)) {
+    const map: RawRecord = {};
+    for (const item of raw) {
+      if (item && typeof item === 'object') {
+        const rec = item as RawRecord;
+        const k = pickProp(rec, ['key', 'Key', 'Parameter', 'Setting']);
+        const v = pickRaw(rec, ['value', 'Value', 'Nilai']);
+        if (k) {
+          map[k] = v ?? '';
+        } else {
+          Object.assign(map, rec);
+        }
+      }
+    }
+    return normalizeBrandConfig(map);
+  }
+
+  if (typeof raw !== 'object') return { ...DEFAULT_BRAND_CONFIG };
+  const rec = raw as RawRecord;
+
+  return {
+    brandName: pickProp(
+      rec,
+      ['brandName', 'Nama_Brand', 'nama_brand', 'Brand_Name', 'brand_name'],
+      DEFAULT_BRAND_CONFIG.brandName
+    ),
+    tagline: pickProp(
+      rec,
+      ['tagline', 'Tagline', 'Tagline_Brand', 'tagline_brand'],
+      DEFAULT_BRAND_CONFIG.tagline
+    ),
+    logoUrl: pickProp(rec, ['logoUrl', 'Logo_URL', 'URL_Logo', 'logo_url', 'url_logo'], ''),
+    whatsappAdmin: pickProp(
+      rec,
+      [
+        'whatsappAdmin',
+        'Nomor_WA_Admin',
+        'WhatsApp_Admin',
+        'WA_Admin',
+        'nomor_wa_admin',
+        'whatsapp_admin',
+      ],
+      DEFAULT_BRAND_CONFIG.whatsappAdmin
+    ),
+    pinAdmin: pickProp(
+      rec,
+      ['pinAdmin', 'PIN_Admin', 'PIN_Login_Admin', 'pin_admin', 'Pin_Admin'],
+      DEFAULT_BRAND_CONFIG.pinAdmin
+    ),
+  };
+}
+
+export function normalizeEventItem(raw: unknown, idx = 0): EventItem {
+  const rec = (raw && typeof raw === 'object' ? raw : {}) as RawRecord;
+
+  const eventId = pickProp(rec, ['eventId', 'Event_ID', 'event_id', 'ID'], `EVT-${String(idx + 1).padStart(3, '0')}`);
+  const judulAcara = pickProp(rec, ['judulAcara', 'Judul_Acara', 'judul_acara', 'Title'], 'Acara Undangan');
+  const rawSlug = pickProp(rec, ['slug', 'Slug_URL', 'slug_url', 'Slug']);
+  const fallbackSlug = (judulAcara || eventId)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '');
+
+  const rawCover = pickProp(rec, [
+    'fotoSampulUrl',
+    'Foto_Sampul_URL',
+    'foto_sampul_url',
+    'Cover_URL',
+  ]);
+
+  const statusAktifRaw = pickRaw(rec, ['statusAktif', 'Status_Aktif', 'status_aktif']);
+
+  return {
+    eventId,
+    slug: rawSlug || fallbackSlug || eventId.toLowerCase(),
+    judulAcara,
+    mempelai1: pickProp(rec, ['mempelai1', 'Nama_Mempelai_1', 'nama_mempelai_1', 'Mempelai_1']),
+    mempelai2: pickProp(rec, ['mempelai2', 'Nama_Mempelai_2', 'nama_mempelai_2', 'Mempelai_2']),
+    tanggal: normalizeDateString(pickRaw(rec, ['tanggal', 'Tanggal_Acara', 'tanggal_acara', 'Tanggal'])),
+    waktu: pickProp(rec, ['waktu', 'Waktu_Acara', 'waktu_acara', 'Waktu']),
+    namaLokasi: pickProp(rec, ['namaLokasi', 'Nama_Lokasi', 'nama_lokasi', 'Lokasi']),
+    alamatLengkap: pickProp(rec, ['alamatLengkap', 'Alamat_Lengkap', 'alamat_lengkap', 'Alamat']),
+    linkMaps: pickProp(rec, ['linkMaps', 'Link_Google_Maps', 'link_google_maps', 'Link_Maps']),
+    fotoSampulUrl: normalizeCoverUrl(rawCover),
+    musikLatarUrl: pickProp(rec, ['musikLatarUrl', 'Musik_Latar_URL', 'musik_latar_url', 'Musik_URL']),
+    warnaTema: pickProp(rec, ['warnaTema', 'Tema_Warna', 'tema_warna', 'Warna_Tema'], '#8C6D46'),
+    templateTeksWa: pickProp(
+      rec,
+      ['templateTeksWa', 'Template_Teks_WA', 'template_teks_wa', 'Template_WA'],
+      'Kepada Yth. {nama_tamu},\n\nKami mengundang Anda untuk menghadiri acara kami.\nBuka undangan & tiket QR Anda di:\n{link_undangan}'
+    ),
+    statusAktif: statusAktifRaw === undefined ? true : parseBool(statusAktifRaw, true),
+  };
+}
+
+export function normalizeGuestItem(raw: unknown, idx = 0): GuestItem {
+  const rec = (raw && typeof raw === 'object' ? raw : {}) as RawRecord;
+
+  const guestId = pickProp(rec, ['guestId', 'Guest_ID', 'guest_id', 'ID'], `GST-${String(idx + 1).padStart(3, '0')}`);
+  const eventId = pickProp(rec, ['eventId', 'Event_ID', 'event_id']);
+  const namaTamu = pickProp(rec, ['namaTamu', 'Nama_Tamu', 'nama_tamu', 'Nama'], 'Tamu Undangan');
+
+  const rawCategory = pickRaw(rec, ['kategori', 'Kategori_VIP', 'kategori_vip', 'Kategori', 'VIP']);
+  const rawJumlah = pickRaw(rec, ['jumlahOrang', 'Jumlah_Hadir', 'jumlah_hadir', 'Jumlah_Orang', 'Jumlah']);
+  const parsedJumlah = Number(rawJumlah);
+
+  const rawCheckIn = pickRaw(rec, [
+    'statusCheckIn',
+    'Status_CheckIn',
+    'Status_Check_In',
+    'status_checkin',
+    'CheckIn',
+  ]);
+
+  return {
+    guestId,
+    eventId,
+    namaTamu,
+    kategori: normalizeGuestCategory(rawCategory),
+    nomorWa: pickProp(rec, ['nomorWa', 'Nomor_WA', 'nomor_wa', 'WA', 'Telepon']),
+    statusRsvp: normalizeRsvpStatus(pickRaw(rec, ['statusRsvp', 'Status_RSVP', 'status_rsvp', 'RSVP'])),
+    jumlahOrang: Number.isFinite(parsedJumlah) && parsedJumlah >= 0 ? parsedJumlah || 1 : 1,
+    statusCheckIn: parseBool(rawCheckIn, false),
+    waktuCheckIn: pickProp(rec, [
+      'waktuCheckIn',
+      'Waktu_CheckIn',
+      'Waktu_Check_In',
+      'waktu_checkin',
+    ]),
+  };
+}
+
+export function normalizeWishItem(raw: unknown, idx = 0): WishItem {
+  const rec = (raw && typeof raw === 'object' ? raw : {}) as RawRecord;
+  const rawJumlah = pickRaw(rec, ['jumlahOrang', 'Jumlah_Hadir', 'jumlah_hadir', 'Jumlah_Orang']);
+  const parsedJumlah = Number(rawJumlah);
+
+  return {
+    wishId: pickProp(rec, ['wishId', 'Wish_ID', 'wish_id', 'ID'], `WSH-${idx + 1}`),
+    eventId: pickProp(rec, ['eventId', 'Event_ID', 'event_id']),
+    guestId: pickProp(rec, ['guestId', 'Guest_ID', 'guest_id']),
+    namaTamu: pickProp(rec, ['namaTamu', 'Nama_Tamu', 'nama_tamu', 'Nama', 'Pengirim'], 'Tamu'),
+    statusRsvp: normalizeRsvpStatus(pickRaw(rec, ['statusRsvp', 'Status_RSVP', 'status_rsvp'])),
+    jumlahOrang: Number.isFinite(parsedJumlah) && parsedJumlah >= 0 ? parsedJumlah : 1,
+    ucapan: pickProp(rec, ['ucapan', 'Ucapan', 'Pesan_Ucapan', 'Pesan', 'Doa']),
+    createdAt: pickProp(
+      rec,
+      ['createdAt', 'Created_At', 'Timestamp', 'Waktu', 'Tanggal'],
+      new Date().toISOString()
+    ),
+  };
+}
+
+export function normalizeDatabasePayload(rawPayload: unknown): LocalDatabase {
+  const container =
+    rawPayload && typeof rawPayload === 'object'
+      ? ((rawPayload as RawRecord).data && typeof (rawPayload as RawRecord).data === 'object'
+          ? ((rawPayload as RawRecord).data as RawRecord)
+          : (rawPayload as RawRecord))
+      : {};
+
+  const rawBrand =
+    container.brand ??
+    container.Config_Brand ??
+    container.config_brand ??
+    container.configBrand;
+
+  const rawEvents = container.events ?? container.Events ?? [];
+  const rawGuests = container.guests ?? container.Guests ?? [];
+  const rawWishes =
+    container.wishes ??
+    container.Wishes ??
+    container.RSVP_Wishes ??
+    container.rsvp_wishes ??
+    [];
+
+  const events = Array.isArray(rawEvents)
+    ? rawEvents
+        .map((ev, i) => normalizeEventItem(ev, i))
+        .filter((ev) => ev.eventId !== '' || ev.judulAcara !== '')
+    : [];
+
+  const guests = Array.isArray(rawGuests)
+    ? rawGuests
+        .map((g, i) => normalizeGuestItem(g, i))
+        .filter((g) => g.guestId !== '' || g.namaTamu !== '')
+    : [];
+
+  const wishes = Array.isArray(rawWishes)
+    ? rawWishes
+        .map((w, i) => normalizeWishItem(w, i))
+        .filter((w) => w.ucapan !== '' || w.namaTamu !== '')
+    : [];
+
+  return {
+    brand: normalizeBrandConfig(rawBrand),
+    events,
+    guests,
+    wishes,
+  };
+}
+
+// ============================================================================
+// STORAGE & API HELPERS
+// ============================================================================
+
 export function getActiveApiUrl(): string {
   const saved = localStorage.getItem(STORAGE_KEYS.API_URL);
   if (saved && saved.trim().length > 0) {
@@ -174,7 +475,7 @@ export function getActiveApiUrl(): string {
 }
 
 export function setSavedApiUrl(url: string): void {
-  const trimmed = url.trim();
+  const trimmed = safeStr(url);
   if (!trimmed || trimmed === APPS_SCRIPT_URL) {
     localStorage.removeItem(STORAGE_KEYS.API_URL);
   } else {
@@ -197,7 +498,7 @@ export function readDemoDb(): LocalDatabase {
       localStorage.setItem(STORAGE_KEYS.DEMO_DB, JSON.stringify(INITIAL_DEMO_DB));
       return structuredClone(INITIAL_DEMO_DB);
     }
-    return JSON.parse(raw) as LocalDatabase;
+    return normalizeDatabasePayload(JSON.parse(raw));
   } catch {
     return structuredClone(INITIAL_DEMO_DB);
   }
@@ -271,13 +572,14 @@ async function apiPost<T>(action: string, payload: unknown): Promise<T> {
 
 export async function fetchAllData(): Promise<LocalDatabase> {
   if (isLiveApiConfigured()) {
-    return apiGet<LocalDatabase>('getAllData');
+    const raw = await apiGet<unknown>('getAllData');
+    return normalizeDatabasePayload(raw);
   }
   return readDemoDb();
 }
 
 export async function testApiConnection(urlToTest: string): Promise<{ ok: boolean; message: string }> {
-  const trimmed = urlToTest.trim();
+  const trimmed = safeStr(urlToTest);
   if (!trimmed.startsWith('https://script.google.com/')) {
     return {
       ok: false,
@@ -297,8 +599,8 @@ export async function testApiConnection(urlToTest: string): Promise<{ ok: boolea
 
 export async function saveBrandConfig(brand: BrandConfig): Promise<BrandConfig> {
   if (isLiveApiConfigured()) {
-    const res = await apiPost<{ brand: BrandConfig }>('saveBrandConfig', brand);
-    return res.brand;
+    const res = await apiPost<RawRecord>('saveBrandConfig', brand);
+    return normalizeBrandConfig(res?.brand ?? res?.Config_Brand ?? brand);
   }
   const db = readDemoDb();
   db.brand = { ...brand };
@@ -308,8 +610,8 @@ export async function saveBrandConfig(brand: BrandConfig): Promise<BrandConfig> 
 
 export async function saveEvent(event: EventItem): Promise<EventItem> {
   if (isLiveApiConfigured()) {
-    const res = await apiPost<{ event: EventItem }>('saveEvent', event);
-    return res.event;
+    const res = await apiPost<RawRecord>('saveEvent', event);
+    return normalizeEventItem(res?.event ?? res?.Event ?? event);
   }
   const db = readDemoDb();
   const idx = db.events.findIndex((e) => e.eventId === event.eventId);
@@ -339,12 +641,13 @@ export async function bulkAddGuests(
   entries: Array<{ namaTamu: string; kategori: GuestCategory; nomorWa: string }>
 ): Promise<GuestItem[]> {
   if (isLiveApiConfigured()) {
-    const res = await apiPost<{ guests: GuestItem[] }>('bulkAddGuests', { eventId, entries });
-    return res.guests;
+    const res = await apiPost<RawRecord>('bulkAddGuests', { eventId, entries });
+    const rawList = res?.guests ?? res?.Guests ?? [];
+    return Array.isArray(rawList) ? rawList.map((g, i) => normalizeGuestItem(g, i)) : [];
   }
   const db = readDemoDb();
   let maxNum = db.guests.reduce((max, g) => {
-    const match = g.guestId.match(/GST-(\d+)/);
+    const match = safeStr(g.guestId).match(/GST-(\d+)/);
     return match ? Math.max(max, parseInt(match[1], 10)) : max;
   }, 0);
 
@@ -402,7 +705,16 @@ export async function submitRsvpWish(input: {
   ucapan: string;
 }): Promise<{ wish: WishItem; guest?: GuestItem }> {
   if (isLiveApiConfigured()) {
-    return apiPost<{ wish: WishItem; guest?: GuestItem }>('submitRsvp', input);
+    const res = await apiPost<RawRecord>('submitRsvp', input);
+    const wish = normalizeWishItem(
+      res?.wish ?? res?.Wish ?? {
+        wishId: `WSH-${Date.now().toString().slice(-5)}`,
+        ...input,
+        createdAt: new Date().toISOString(),
+      }
+    );
+    const guest = res?.guest || res?.Guest ? normalizeGuestItem(res.guest ?? res.Guest) : undefined;
+    return { wish, guest };
   }
   const db = readDemoDb();
   const wish: WishItem = {
@@ -433,21 +745,28 @@ export async function checkInGuest(
   guestIdOrQuery: string
 ): Promise<CheckInResult> {
   if (isLiveApiConfigured()) {
-    return apiPost<CheckInResult>('checkInGuest', { eventId, guestId: guestIdOrQuery });
+    const res = await apiPost<RawRecord>('checkInGuest', { eventId, guestId: guestIdOrQuery });
+    const rawStatus = safeStr(res?.status, 'not_found') as CheckInResult['status'];
+    const guest = res?.guest || res?.Guest ? normalizeGuestItem(res.guest ?? res.Guest) : undefined;
+    return {
+      status: rawStatus,
+      guest,
+      message: safeStr(res?.message, 'Status Check-In diterima.'),
+    };
   }
   const db = readDemoDb();
-  const needle = guestIdOrQuery.trim().toLowerCase();
+  const needle = safeStr(guestIdOrQuery).toLowerCase();
 
   // Cari di event saat ini terlebih dahulu berdasarkan Guest_ID atau Nama
   const guest = db.guests.find(
     (g) =>
-      g.eventId === eventId &&
-      (g.guestId.toLowerCase() === needle || g.namaTamu.toLowerCase() === needle)
+      safeStr(g.eventId) === safeStr(eventId) &&
+      (safeStr(g.guestId).toLowerCase() === needle || safeStr(g.namaTamu).toLowerCase() === needle)
   );
 
   if (!guest) {
     // Cek apakah QR milik event lain
-    const otherEventGuest = db.guests.find((g) => g.guestId.toLowerCase() === needle);
+    const otherEventGuest = db.guests.find((g) => safeStr(g.guestId).toLowerCase() === needle);
     if (otherEventGuest) {
       return {
         status: 'wrong_event',
@@ -480,6 +799,6 @@ export async function checkInGuest(
   return {
     status: 'success',
     guest: { ...guest },
-    message: `SELAMAT DATANG, ${guest.namaTamu.toUpperCase()} (${guest.jumlahOrang} ORANG)`,
+    message: `SELAMAT DATANG, ${safeStr(guest.namaTamu).toUpperCase()} (${guest.jumlahOrang} ORANG)`,
   };
 }

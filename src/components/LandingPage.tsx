@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ArrowRight, KeyRound, Lock, QrCode, Smartphone, X } from 'lucide-react';
+import { DEFAULT_HERO_IMAGE_URL } from '../config/api';
 import { BrandConfig, EventItem, GuestItem } from '../types';
 
 interface LandingPageProps {
@@ -22,14 +23,21 @@ export function LandingPage({
   const [loginOpen, setLoginOpen] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
+  const [heroImgFailed, setHeroImgFailed] = useState(false);
 
-  const primaryEvent = events[0];
+  const primaryEvent = events.find((ev) => ev.statusAktif !== false) || events[0];
   const sampleGuest =
     guests.find((g) => g.eventId === primaryEvent?.eventId) || guests[0];
 
+  const heroImageSrc =
+    primaryEvent?.fotoSampulUrl && !primaryEvent.fotoSampulUrl.startsWith('/src/assets/images/')
+      ? primaryEvent.fotoSampulUrl
+      : DEFAULT_HERO_IMAGE_URL;
+
   const handlePinSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (pinInput.trim() === brand.pinAdmin.trim()) {
+    const expectedPin = String(brand?.pinAdmin ?? '123456').trim();
+    if (pinInput.trim() === expectedPin) {
       setPinError('');
       setLoginOpen(false);
       setPinInput('');
@@ -162,13 +170,16 @@ export function LandingPage({
             </div>
 
             <div className="lg:col-span-6">
-              <div className="relative h-full min-h-[300px] lg:min-h-[430px] rounded-2xl overflow-hidden border border-zinc-200 bg-zinc-200">
-                <img
-                  src="/src/assets/images/hero_wedding_editorial_1795780004467.jpg"
-                  alt="Resepsi pernikahan elegan dengan dekorasi bunga anggrek putih"
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
-                />
+              <div className="relative h-full min-h-[300px] lg:min-h-[430px] rounded-2xl overflow-hidden border border-zinc-200 bg-gradient-to-br from-zinc-800 via-stone-700 to-amber-900/80">
+                {!heroImgFailed && heroImageSrc ? (
+                  <img
+                    src={heroImageSrc}
+                    alt={primaryEvent?.judulAcara || 'Resepsi pernikahan elegan'}
+                    referrerPolicy="no-referrer"
+                    onError={() => setHeroImgFailed(true)}
+                    className="w-full h-full object-cover"
+                  />
+                ) : null}
                 <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" />
                 <div className="absolute bottom-0 left-0 right-0 p-6 text-white">
                   <p className="text-xs font-medium text-amber-200 mb-1">

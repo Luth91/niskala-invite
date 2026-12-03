@@ -23,15 +23,19 @@ import {
   WishItem,
 } from './types';
 
+function safeLower(val: unknown): string {
+  return String(val ?? '').trim().toLowerCase();
+}
+
 function parseRouteFromSearch(search: string): {
   mode: AppViewMode;
   eventSlugOrId?: string;
   guestId?: string;
 } {
-  const params = new URLSearchParams(search);
-  const modeParam = params.get('mode');
-  const eventParam = params.get('event') || undefined;
-  const guestParam = params.get('guest') || undefined;
+  const params = new URLSearchParams(search || '');
+  const modeParam = (params.get('mode') || '').trim().toLowerCase();
+  const eventParam = (params.get('event') || '').trim() || undefined;
+  const guestParam = (params.get('guest') || '').trim() || undefined;
 
   if (modeParam === 'scanner' && eventParam) {
     return { mode: 'scanner', eventSlugOrId: eventParam };
@@ -46,7 +50,7 @@ function parseRouteFromSearch(search: string): {
 }
 
 export default function App() {
-  const [searchQuery, setSearchQuery] = useState<string>(() => window.location.search);
+  const [searchQuery, setSearchQuery] = useState<string>(() => window.location.search || '');
   const [adminLoggedIn, setAdminLoggedIn] = useState<boolean>(() => isAdminAuthenticated());
   const [loading, setLoading] = useState<boolean>(true);
   const [db, setDb] = useState<LocalDatabase>({
@@ -76,7 +80,12 @@ export default function App() {
     setLoading(true);
     try {
       const data = await fetchAllData();
-      setDb(data);
+      setDb({
+        brand: data?.brand ?? DEFAULT_BRAND_CONFIG,
+        events: Array.isArray(data?.events) ? data.events : [],
+        guests: Array.isArray(data?.guests) ? data.guests : [],
+        wishes: Array.isArray(data?.wishes) ? data.wishes : [],
+      });
     } catch (err) {
       notify(
         'error',
@@ -94,17 +103,17 @@ export default function App() {
 
   useEffect(() => {
     const onPopState = () => {
-      setSearchQuery(window.location.search);
+      setSearchQuery(window.location.search || '');
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
   useEffect(() => {
-    if (db.brand.brandName) {
+    if (db.brand?.brandName) {
       document.title = `${db.brand.brandName} — Undangan Digital & Buku Tamu QR`;
     }
-  }, [db.brand.brandName]);
+  }, [db.brand?.brandName]);
 
   const navigateQuery = useCallback((nextSearch: string) => {
     const normalized = nextSearch ? (nextSearch.startsWith('?') ? nextSearch : `?${nextSearch}`) : '';
@@ -123,26 +132,30 @@ export default function App() {
   }, [searchQuery, adminLoggedIn]);
 
   const activeInvitationEvent = useMemo(() => {
-    if (route.mode !== 'invitation' || !route.eventSlugOrId) return undefined;
-    const needle = route.eventSlugOrId.toLowerCase();
-    return db.events.find(
-      (e) => e.slug.toLowerCase() === needle || e.eventId.toLowerCase() === needle
+    if (route.mode !== 'invitation') return undefined;
+    const needle = safeLower(route.eventSlugOrId);
+    if (!needle) return undefined;
+    return (db.events || []).find(
+      (e) => safeLower(e?.slug) === needle || safeLower(e?.eventId) === needle
     );
   }, [db.events, route]);
 
   const activeInvitationGuest = useMemo(() => {
-    if (!activeInvitationEvent || !route.guestId) return undefined;
-    const needle = route.guestId.toLowerCase();
-    return db.guests.find(
-      (g) => g.eventId === activeInvitationEvent.eventId && g.guestId.toLowerCase() === needle
+    if (!activeInvitationEvent) return undefined;
+    const needle = safeLower(route.guestId);
+    if (!needle) return undefined;
+    const activeEvtId = safeLower(activeInvitationEvent.eventId);
+    return (db.guests || []).find(
+      (g) => safeLower(g?.eventId) === activeEvtId && safeLower(g?.guestId) === needle
     );
   }, [db.guests, activeInvitationEvent, route.guestId]);
 
   const activeScannerEvent = useMemo(() => {
-    if (route.mode !== 'scanner' || !route.eventSlugOrId) return undefined;
-    const needle = route.eventSlugOrId.toLowerCase();
-    return db.events.find(
-      (e) => e.eventId.toLowerCase() === needle || e.slug.toLowerCase() === needle
+    if (route.mode !== 'scanner') return undefined;
+    const needle = safeLower(route.eventSlugOrId);
+    if (!needle) return undefined;
+    return (db.events || []).find(
+      (e) => safeLower(e?.eventId) === needle || safeLower(e?.slug) === needle
     );
   }, [db.events, route]);
 
@@ -150,7 +163,7 @@ export default function App() {
     setAdminAuthenticated(true);
     setAdminLoggedIn(true);
     navigateQuery('');
-    notify('success', 'Login Admin berhasil', `Selamat datang di Console ${db.brand.brandName}.`);
+    notify('success', 'Login Admin berhasil', `Selamat datang di Console ${db.brand?.brandName || 'Admin'}.`);
   };
 
   const handleLogout = () => {

@@ -21,6 +21,7 @@ export interface EventItem {
   musikLatarUrl: string;
   warnaTema: string;
   templateTeksWa: string;
+  statusAktif?: boolean;
 }
 
 export type GuestCategory = 'VIP' | 'Reguler';
