@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calendar,
   Check,
@@ -6,8 +6,10 @@ import {
   Copy,
   Crown,
   Database,
+  Download,
   ExternalLink,
   Eye,
+  FileSpreadsheet,
   Loader2,
   LogOut,
   MapPin,
@@ -20,6 +22,7 @@ import {
   Send,
   Settings,
   Trash2,
+  Upload,
   Users,
   X,
 } from 'lucide-react';
@@ -38,9 +41,17 @@ import {
   setSavedApiUrl,
   testApiConnection,
 } from '../config/api';
-import { BrandConfig, EventItem, GuestCategory, GuestItem } from '../types';
+import { BrandConfig, EventItem, GuestItem } from '../types';
 import { GOOGLE_APPS_SCRIPT_CODE } from '../utils/appsScriptTemplate';
+import {
+  downloadGuestCsvTemplate,
+  formatEntriesToCommaText,
+  normalizePhoneNumber,
+  parseGuestFile,
+  parseManualGuestLines,
+} from '../utils/guestImport';
 import { generateQrDataUrl } from '../utils/qrTicket';
+import { BulkWhatsAppModal } from './BulkWhatsAppModal';
 
 interface AdminDashboardProps {
   brand: BrandConfig;
@@ -105,14 +116,18 @@ export function AdminDashboard({
   // Module C: Guests & Bulk Input State
   const [selectedEventId, setSelectedEventId] = useState<string>(events[0]?.eventId || '');
   const [bulkText, setBulkText] = useState(
-    'Bapak Agus Salim | VIP | 628123456001\nIbu Maya Lestari | Reguler | 628123456002'
+    'Bapak Agus Salim, VIP, 628123456001\nIbu Maya Lestari, Reguler, 628198765432'
   );
   const [generatingGuests, setGeneratingGuests] = useState(false);
+  const [importingFile, setImportingFile] = useState(false);
+  const [uploadedFileSummary, setUploadedFileSummary] = useState<string>('');
+  const [bulkWaModalOpen, setBulkWaModalOpen] = useState(false);
   const [guestSearch, setGuestSearch] = useState('');
   const [guestFilter, setGuestFilter] = useState<'all' | 'VIP' | 'Reguler' | 'checked_in'>('all');
   const [previewQrGuest, setPreviewQrGuest] = useState<{ guest: GuestItem; qrUrl: string } | null>(
     null
   );
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // API Setup State
   const [apiUrlInput, setApiUrlInput] = useState<string>(getActiveApiUrl());
@@ -134,10 +149,13 @@ export function AdminDashboard({
     [events, selectedEventId]
   );
 
-  const filteredGuests = useMemo(() => {
+  const selectedEventGuests = useMemo(() => {
     if (!selectedEvent) return [];
-    return guests
-      .filter((g) => g.eventId === selectedEvent.eventId)
+    return guests.filter((g) => g.eventId === selectedEvent.eventId);
+  }, [guests, selectedEvent]);
+
+  const filteredGuests = useMemo(() => {
+    return selectedEventGuests
       .filter((g) => {
         if (guestFilter === 'VIP') return g.kategori === 'VIP';
         if (guestFilter === 'Reguler') return g.kategori === 'Reguler';
@@ -260,36 +278,75 @@ export function AdminDashboard({
     }
   };
 
-  // Bulk Generate Guests
+  // Upload CSV / XLSX / PDF Daftar Tamu
+  const handleGuestFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setImportingFile(true);
+    try {
+      const entries = await parseGuestFile(file);
+      if (entries.length === 0) {
+        onNotify(
+          'warning',
+          'Tidak ada data tamu ditemukan',
+          'Pastikan file berisi kolom Nama Tamu, Kategori (VIP/Reguler), dan Nomor WA.'
+        );
+        return;
+      }
+
+      const formatted = formatEntriesToCommaText(entries);
+      setBulkText((prev) => {
+        const trimmed = prev.trim();
+        const isDefaultSample =
+          trimmed ===
+          'Bapak Agus Salim, VIP, 628123456001\nIbu Maya Lestari, Reguler, 628198765432';
+        if (!trimmed || isDefaultSample) return formatted;
+        return `${trimmed}\n${formatted}`;
+      });
+      setUploadedFileSummary(`${file.name} (${entries.length} tamu terbaca)`);
+      onNotify(
+        'success',
+        `${entries.length} tamu diekstrak dari ${file.name}`,
+        'Periksa hasil di kotak daftar tamu, lalu klik "Generate Link & Simpan Tamu".'
+      );
+    } catch (err) {
+      onNotify(
+        'error',
+        'Gagal membaca file daftar tamu',
+        err instanceof Error ? err.message : 'Pastikan format file CSV, XLSX, atau PDF valid.'
+      );
+    } finally {
+      setImportingFile(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+    }
+  };
+
+  // Bulk Generate Guests (Format Koma)
   const handleBulkGenerate = async () => {
     if (!selectedEvent) {
       onNotify('warning', 'Pilih acara terlebih dahulu');
       return;
     }
-    const lines = bulkText
-      .split('\n')
-      .map((l) => l.trim())
-      .filter(Boolean);
 
-    if (lines.length === 0) {
-      onNotify('warning', 'Daftar tamu kosong', 'Tempel minimal 1 baris nama tamu.');
+    const entries = parseManualGuestLines(bulkText);
+    if (entries.length === 0) {
+      onNotify(
+        'warning',
+        'Daftar tamu kosong',
+        'Ketik minimal 1 baris (Nama Tamu, Kategori, Nomor WA) atau unggah file CSV/XLSX/PDF.'
+      );
       return;
     }
-
-    const entries = lines.map((line) => {
-      const parts = line.split('|').map((p) => p.trim());
-      const namaTamu = parts[0] || 'Tamu Undangan';
-      const rawCat = (parts[1] || 'Reguler').toLowerCase();
-      const kategori: GuestCategory = rawCat.includes('vip') ? 'VIP' : 'Reguler';
-      const nomorWa = (parts[2] || '').replace(/[^\d+]/g, '');
-      return { namaTamu, kategori, nomorWa };
-    });
 
     setGeneratingGuests(true);
     try {
       const created = await bulkAddGuests(selectedEvent.eventId, entries);
       onGuestsAdded(created);
       setBulkText('');
+      setUploadedFileSummary('');
       onNotify(
         'success',
         `${created.length} Tamu berhasil dibuat`,
@@ -302,17 +359,31 @@ export function AdminDashboard({
     }
   };
 
-  const handleOpenWhatsApp = (guest: GuestItem) => {
-    if (!selectedEvent) return;
+  const buildGuestWhatsAppUrl = (guest: GuestItem): string => {
+    if (!selectedEvent) return 'https://wa.me/';
     const linkUndangan = buildInvitationUrl(selectedEvent.slug, guest.guestId);
-    const message = selectedEvent.templateTeksWa
+    const template =
+      selectedEvent.templateTeksWa ||
+      'Kepada Yth. {nama_tamu},\n\nBuka undangan & tiket QR Anda:\n{link_undangan}';
+    const message = template
       .replace(/\{nama_tamu\}/gi, guest.namaTamu)
       .replace(/\{link_undangan\}/gi, linkUndangan);
-    const cleanPhone = guest.nomorWa.replace(/\D/g, '');
-    const waUrl = cleanPhone
+    const cleanPhone = normalizePhoneNumber(guest.nomorWa);
+    return cleanPhone
       ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`
       : `https://wa.me/?text=${encodeURIComponent(message)}`;
-    window.open(waUrl, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleOpenWhatsApp = (guest: GuestItem) => {
+    if (!selectedEvent) return;
+    const waUrl = buildGuestWhatsAppUrl(guest);
+    const anchor = document.createElement('a');
+    anchor.href = waUrl;
+    anchor.target = '_blank';
+    anchor.rel = 'noopener noreferrer';
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
   };
 
   const handlePreviewGuestQr = async (guest: GuestItem) => {
@@ -645,33 +716,84 @@ export function AdminDashboard({
                 </div>
               </div>
 
-              {/* Bulk Paste Box */}
-              <div className="bg-white border border-zinc-200 rounded-2xl p-6">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+              {/* Bulk Input + Upload CSV/XLSX/PDF Box */}
+              <div className="bg-white border border-zinc-200 rounded-2xl p-6 space-y-4">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                   <div>
                     <h2 className="text-base font-semibold text-zinc-900">
-                      Bulk Paste Daftar Tamu
+                      Tambah &amp; Impor Daftar Tamu
                     </h2>
-                    <p className="text-xs text-zinc-500">
-                      Format per baris:{' '}
-                      <span className="font-mono bg-zinc-100 px-1.5 py-0.5 rounded">
-                        Nama Tamu | Kategori VIP/Reguler | Nomor WA
+                    <p className="text-xs text-zinc-500 mt-0.5">
+                      Format ketik manual per baris (pisah dengan koma):{' '}
+                      <span className="font-mono bg-zinc-100 px-1.5 py-0.5 rounded text-zinc-800">
+                        Nama Tamu, Kategori VIP/Reguler, Nomor WA
                       </span>
                     </p>
                   </div>
+
+                  {/* Upload CSV / XLSX / PDF & Template Buttons */}
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".csv,.xlsx,.xls,.pdf,text/csv,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+                      onChange={handleGuestFileUpload}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={importingFile}
+                      className="px-3.5 py-2 text-xs font-semibold text-zinc-900 bg-amber-50 border border-amber-300 hover:bg-amber-100 rounded-lg transition-colors inline-flex items-center gap-1.5 min-h-[38px] disabled:opacity-60"
+                    >
+                      {importingFile ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Upload className="w-3.5 h-3.5" />
+                      )}
+                      <span>Upload CSV / XLSX / PDF</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={downloadGuestCsvTemplate}
+                      className="px-3 py-2 text-xs font-medium text-zinc-700 bg-zinc-100 hover:bg-zinc-200 rounded-lg transition-colors inline-flex items-center gap-1.5 min-h-[38px]"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Template CSV</span>
+                    </button>
+                  </div>
                 </div>
 
+                {uploadedFileSummary && (
+                  <div className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-900">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FileSpreadsheet className="w-4 h-4 text-emerald-700 shrink-0" />
+                      <span className="truncate font-medium">Impor berhasil: {uploadedFileSummary}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setUploadedFileSummary('')}
+                      className="text-emerald-700 hover:text-emerald-950 p-0.5"
+                      aria-label="Hapus info file"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+
                 <textarea
-                  rows={4}
+                  rows={5}
                   value={bulkText}
                   onChange={(e) => setBulkText(e.target.value)}
-                  placeholder={'Contoh:\nBapak Budi Santoso | VIP | 628123456789\nSiti Aminah | Reguler | 628198765432'}
+                  placeholder={'Contoh:\nBapak Budi Santoso, VIP, 628123456789\nSiti Aminah, Reguler, 081987654321'}
                   className="w-full p-3.5 text-sm font-mono border border-zinc-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900"
                 />
 
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <p className="text-xs text-zinc-500">
-                    Kategori selain &ldquo;VIP&rdquo; otomatis dicatat sebagai Reguler.
+                    Nomor berawalan <span className="font-mono">08</span> otomatis diubah ke{' '}
+                    <span className="font-mono">628</span>. Kategori selain &ldquo;VIP&rdquo; dicatat
+                    sebagai Reguler.
                   </p>
                   <button
                     type="button"
@@ -691,7 +813,7 @@ export function AdminDashboard({
 
               {/* Guest Table */}
               <div className="bg-white border border-zinc-200 rounded-2xl overflow-hidden">
-                <div className="p-5 border-b border-zinc-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="p-5 border-b border-zinc-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                   <div className="relative flex-1 max-w-sm">
                     <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
@@ -703,28 +825,40 @@ export function AdminDashboard({
                     />
                   </div>
 
-                  <div className="flex items-center gap-1 p-1 bg-zinc-100 rounded-lg overflow-x-auto">
-                    {(
-                      [
-                        { id: 'all', label: 'Semua' },
-                        { id: 'VIP', label: 'VIP' },
-                        { id: 'Reguler', label: 'Reguler' },
-                        { id: 'checked_in', label: 'Sudah Check-In' },
-                      ] as const
-                    ).map((tab) => (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => setGuestFilter(tab.id)}
-                        className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                          guestFilter === tab.id
-                            ? 'bg-white text-zinc-900 shadow-sm'
-                            : 'text-zinc-600 hover:text-zinc-900'
-                        }`}
-                      >
-                        {tab.label}
-                      </button>
-                    ))}
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex items-center gap-1 p-1 bg-zinc-100 rounded-lg overflow-x-auto">
+                      {(
+                        [
+                          { id: 'all', label: 'Semua' },
+                          { id: 'VIP', label: 'VIP' },
+                          { id: 'Reguler', label: 'Reguler' },
+                          { id: 'checked_in', label: 'Sudah Check-In' },
+                        ] as const
+                      ).map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setGuestFilter(tab.id)}
+                          className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                            guestFilter === tab.id
+                              ? 'bg-white text-zinc-900 shadow-sm'
+                              : 'text-zinc-600 hover:text-zinc-900'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setBulkWaModalOpen(true)}
+                      disabled={!selectedEvent || selectedEventGuests.length === 0}
+                      className="px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors inline-flex items-center gap-1.5 min-h-[38px] whitespace-nowrap disabled:opacity-50"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>Kirim WA Otomatis ke Semua</span>
+                    </button>
                   </div>
                 </div>
 
@@ -1323,6 +1457,18 @@ export function AdminDashboard({
             </div>
           </div>
         </div>
+      )}
+      {/* Modal Kirim WhatsApp Otomatis ke Semua */}
+      {selectedEvent && (
+        <BulkWhatsAppModal
+          isOpen={bulkWaModalOpen}
+          event={selectedEvent}
+          allEventGuests={selectedEventGuests}
+          filteredGuests={filteredGuests}
+          buildWhatsAppUrl={buildGuestWhatsAppUrl}
+          onClose={() => setBulkWaModalOpen(false)}
+          onNotify={onNotify}
+        />
       )}
     </div>
   );

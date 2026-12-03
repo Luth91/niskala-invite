@@ -258,12 +258,11 @@ export function LandingPage({
                 Generator Tamu Massal &amp; Kirim 1-Klik
               </h3>
               <p className="mt-2 text-sm text-zinc-600 leading-relaxed">
-                Tempel daftar tamu dengan format{' '}
+                Unggah file CSV, XLSX, atau PDF maupun ketik manual dengan format{' '}
                 <span className="font-mono text-xs bg-zinc-100 px-1.5 py-0.5 rounded">
-                  Nama | VIP/Reguler | Nomor WA
+                  Nama, VIP/Reguler, Nomor WA
                 </span>{' '}
-                untuk menghasilkan ID tamu unik, tautan undangan personal, dan pesan WhatsApp siap
-                kirim.
+                untuk membuat ID tamu unik dan mengirim undangan WhatsApp otomatis ke semua tamu.
               </p>
             </div>
 
